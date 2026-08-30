@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hex Stock Min Diameter</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" />
+  <style>
+    :root {
+      --bg: #0b1220;
+      --surface: #121a2b;
+      --surface-2: #182236;
+      --fg: #e8eef8;
+      --muted: #8b97ab;
+      --primary: #00d4ff;
+      --accent: #00ff9f;
+      --hex: #ff6b35;
+      --border: rgba(255,255,255,0.08);
+    }
+    html.light {
+      --bg: #f3f5f8;
+      --surface: #ffffff;
+      --surface-2: #eef1f6;
+      --fg: #121820;
+      --muted: #5c6778;
+      --primary: #0077aa;
+      --accent: #0a8a58;
+      --hex: #d35400;
+      --border: rgba(0,0,0,0.08);
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-font-smoothing: antialiased; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: Barlow, "Segoe UI", system-ui, sans-serif;
+    }
+    .wrap { max-width: 64rem; margin: 0 auto; padding: 1.25rem 1.5rem 2rem; }
+    .banner {
+      height: 10rem;
+      border-radius: 1rem;
+      overflow: hidden;
+      box-shadow: 0 0 0 1px var(--border);
+      background:
+        radial-gradient(circle at 18% 70%, #3a4558 0 18%, transparent 19%),
+        radial-gradient(circle at 82% 68%, #00d4ff22 0 22%, transparent 23%),
+        linear-gradient(90deg, #1a2233, #0e1624 40%, #1c283c);
+      position: relative;
+    }
+    .banner svg { width: 100%; height: 100%; display: block; }
+    header.top {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem;
+      margin-top: 1.25rem; align-items: flex-start;
+    }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.04em; color: var(--primary); }
+    .sub { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.9rem; max-width: 36rem; }
+    button {
+      font-family: inherit; cursor: pointer; border: 0;
+    }
+    .theme {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      min-height: 44px; padding: 0.5rem 0.9rem; border-radius: 0.75rem;
+      background: var(--surface); color: var(--fg); font-weight: 500;
+      box-shadow: 0 0 0 1px var(--border);
+    }
+    .grid {
+      display: grid; gap: 1rem; margin-top: 1.5rem;
+    }
+    @media (min-width: 960px) { .grid { grid-template-columns: 1fr 1fr; } }
+    .card {
+      background: var(--surface); border-radius: 1rem; padding: 1.35rem 1.5rem;
+      box-shadow: 0 0 0 1px var(--border);
+    }
+    .kicker { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.18em; color: var(--primary); }
+    .seg { display: inline-flex; background: var(--surface-2); border-radius: 0.75rem; padding: 0.25rem; margin-top: 0.5rem; }
+    .seg button {
+      min-height: 44px; min-width: 4rem; padding: 0 1rem; border-radius: 0.5rem;
+      background: transparent; color: var(--muted); font-weight: 500;
+    }
+    .seg button.on { background: var(--surface); color: var(--primary); box-shadow: 0 0 0 1px var(--border); }
+    label { display: block; margin-top: 1.1rem; font-weight: 500; }
+    .row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+    input {
+      flex: 1; min-height: 44px; border-radius: 0.75rem; border: 0;
+      background: var(--surface-2); color: var(--fg); text-align: right;
+      font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 1rem;
+      padding: 0 0.75rem; box-shadow: 0 0 0 1px var(--border); outline: none;
+    }
+    input:focus { box-shadow: 0 0 0 2px var(--primary); }
+    .unit { width: 2rem; color: var(--muted); font-size: 0.9rem; }
+    .formula {
+      margin-top: 1.5rem; background: var(--surface-2); border-radius: 0.75rem;
+      padding: 0.75rem 1rem; color: var(--muted); font-family: "IBM Plex Mono", monospace; font-size: 0.75rem;
+    }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+    .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; color: var(--fg); font-variant-numeric: tabular-nums; }
+    .dia-box {
+      margin-top: 1.25rem; background: var(--surface-2); border-radius: 0.75rem;
+      padding: 1.25rem; text-align: center;
+    }
+    .dia-box .k { font-size: 0.7rem; letter-spacing: 0.16em; color: var(--muted); font-weight: 600; }
+    .dia {
+      margin: 0.25rem 0 0; font-family: "IBM Plex Mono", monospace;
+      font-size: 2.1rem; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums;
+    }
+    .ex { margin-top: 0.75rem; font-size: 0.75rem; color: var(--muted); }
+    .viz { margin-top: 1rem; background: var(--bg); border-radius: 0.75rem; padding: 0.5rem 0.75rem 0.75rem; }
+    .viz h3 { margin: 0; font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+    .legend { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; font-size: 0.7rem; margin: 0.5rem 0; }
+    .legend .c { color: var(--primary); }
+    .legend .h { color: var(--hex); }
+    .legend .g { color: var(--accent); }
+    .viz svg { display: block; width: 100%; max-height: 18rem; height: auto; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="banner" aria-hidden="true">
+      <svg viewBox="0 0 900 220" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#c5d0dc"/>
+            <stop offset="50%" stop-color="#8a97a8"/>
+            <stop offset="100%" stop-color="#5c6878"/>
+          </linearGradient>
+        </defs>
+        <rect width="900" height="220" fill="#0e1624"/>
+        <ellipse cx="170" cy="128" rx="210" ry="42" fill="#00d4ff" opacity="0.08"/>
+        <ellipse cx="170" cy="118" rx="200" ry="36" fill="url(#steel)"/>
+        <ellipse cx="170" cy="90" rx="200" ry="36" fill="url(#steel)"/>
+        <ellipse cx="170" cy="90" rx="70" ry="14" fill="#1a2230"/>
+        <polygon points="620,70 760,95 760,155 620,180 480,155 480,95" fill="none" stroke="#ff6b35" stroke-width="5"/>
+        <polygon points="620,82 740,102 740,148 620,168 500,148 500,102" fill="#9aa8b8"/>
+        <circle cx="760" cy="40" r="50" fill="none" stroke="#00d4ff" stroke-width="3" opacity="0.35"/>
+      </svg>
+    </div>
+
+    <header class="top">
+      <div>
+        <h1>HEX STOCK → MIN DIAMETER</h1>
+        <p class="sub">Minimum round stock diameter to machine a hex with a corner buffer. Updates as you type.</p>
+      </div>
+      <button class="theme" id="themeBtn" type="button" aria-pressed="true">Dark</button>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="kicker">INPUTS</div>
+        <p class="muted" style="margin:1rem 0 0">Units</p>
+        <div class="seg" role="group" aria-label="Units">
+          <button type="button" id="btnIn" class="on">Inch</button>
+          <button type="button" id="btnMm">mm</button>
+        </div>
+        <label>
+          Hex size (flat-to-flat / AF)
+          <span class="row">
+            <input id="hex" type="text" inputmode="decimal" value="0.750" aria-label="Hex flat-to-flat size" />
+            <span class="unit" id="hexUnit">in</span>
+          </span>
+        </label>
+        <label>
+          Corner buffer (min clearance)
+          <span class="row">
+            <input id="buf" type="text" inputmode="decimal" value="0.020" aria-label="Corner buffer" />
+            <span class="unit" id="bufUnit">in</span>
+          </span>
+        </label>
+        <div class="formula">R = AF / √3<br/>Min Dia = 2 × (R + buffer)</div>
+      </section>
+
+      <section class="card">
+        <div class="kicker">RESULTS</div>
+        <p class="muted" style="margin:1rem 0 0.25rem">Hex circumradius (R): <span class="mono" id="rOut">—</span></p>
+        <p class="muted">Buffered radius: <span class="mono" id="brOut">—</span></p>
+        <div class="dia-box">
+          <div class="k">MIN DIAMETER</div>
+          <p class="dia" id="diaOut">—</p>
+        </div>
+        <p class="ex">Example: 0.750 AF + 0.020 buffer → ≈ 0.9060 in</p>
+        <div class="viz">
+          <h3>Geometry preview (relative)</h3>
+          <ul class="legend">
+            <li class="c">Cyan — min stock Ø</li>
+            <li class="h">Orange — hex AF</li>
+            <li class="g">Green — buffer gap</li>
+          </ul>
+          <div id="svgWrap"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const IN_TO_MM = 25.4;
+    let unit = "in";
+    const hexEl = document.getElementById("hex");
+    const bufEl = document.getElementById("buf");
+    const themeBtn = document.getElementById("themeBtn");
+
+    function fmt(n) { return unit === "in" ? n.toFixed(4) : n.toFixed(3); }
+    function parsePos(s) { const n = Number(s); return Number.isFinite(n) && n > 0 ? n : null; }
+    function parseNN(s) { const n = Number(s); return Number.isFinite(n) && n >= 0 ? n : null; }
+
+    function switchUnit(next) {
+      if (next === unit) return;
+      const af = Number(hexEl.value), buf = Number(bufEl.value);
+      const f = unit === "in" ? IN_TO_MM : 1 / IN_TO_MM;
+      if (Number.isFinite(af) && af > 0) hexEl.value = (next === "in" ? (af / IN_TO_MM) : (af * IN_TO_MM)).toFixed(next === "in" ? 4 : 3);
+      if (Number.isFinite(buf) && buf >= 0) bufEl.value = (next === "in" ? (buf / IN_TO_MM) : (buf * IN_TO_MM)).toFixed(next === "in" ? 4 : 3);
+      unit = next;
+      document.getElementById("btnIn").classList.toggle("on", unit === "in");
+      document.getElementById("btnMm").classList.toggle("on", unit === "mm");
+      document.getElementById("hexUnit").textContent = unit;
+      document.getElementById("bufUnit").textContent = unit;
+      calc();
+    }
+
+    function draw(r, br) {
+      const wrap = document.getElementById("svgWrap");
+      if (r == null) { wrap.innerHTML = '<p class="muted" style="text-align:center;padding:3rem 0">Enter a valid hex size</p>'; return; }
+      const vb = 260, cx = 130, cy = 130, pad = 10;
+      const scale = (vb / 2 - pad) / Math.max(br, 1e-9);
+      const rHex = r * scale, rOuter = br * scale;
+      const pts = [];
+      const ticks = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (30 + i * 60) * Math.PI / 180;
+        pts.push(`${cx + rHex * Math.cos(a)},${cy + rHex * Math.sin(a)}`);
+        ticks.push(`<line x1="${cx + rHex * Math.cos(a)}" y1="${cy + rHex * Math.sin(a)}" x2="${cx + rOuter * Math.cos(a)}" y2="${cy + rOuter * Math.sin(a)}" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="2 2"/>`);
+      }
+      wrap.innerHTML = `<svg viewBox="0 0 ${vb} ${vb}" role="img" aria-label="Hex inscribed in min stock circle">
+        <circle cx="${cx}" cy="${cy}" r="${rOuter}" fill="none" stroke="var(--primary)" stroke-width="2.5"/>
+        <circle cx="${cx}" cy="${cy}" r="${rHex}" fill="none" stroke="var(--muted)" stroke-width="1.25" stroke-dasharray="4 3"/>
+        <polygon points="${pts.join(" ")}" fill="none" stroke="var(--hex)" stroke-width="2.5" stroke-linejoin="round"/>
+        ${ticks.join("")}
+        <line x1="${cx-7}" y1="${cy}" x2="${cx+7}" y2="${cy}" stroke="var(--muted)"/>
+        <line x1="${cx}" y1="${cy-7}" x2="${cx}" y2="${cy+7}" stroke="var(--muted)"/>
+      </svg>`;
+    }
+
+    function calc() {
+      const af = parsePos(hexEl.value);
+      const buf = parseNN(bufEl.value);
+      const u = unit;
+      if (af == null || buf == null) {
+        document.getElementById("rOut").textContent = "—";
+        document.getElementById("brOut").textContent = "—";
+        document.getElementById("diaOut").textContent = "—";
+        draw(null);
+        return;
+      }
+      const R = af / Math.sqrt(3);
+      const bR = R + buf;
+      const dia = 2 * bR;
+      document.getElementById("rOut").textContent = `${fmt(R)} ${u}`;
+      document.getElementById("brOut").textContent = `${fmt(bR)} ${u}`;
+      document.getElementById("diaOut").textContent = `${fmt(dia)} ${u}`;
+      draw(R, bR);
+    }
+
+    hexEl.addEventListener("input", calc);
+    bufEl.addEventListener("input", calc);
+    document.getElementById("btnIn").addEventListener("click", () => switchUnit("in"));
+    document.getElementById("btnMm").addEventListener("click", () => switchUnit("mm"));
+    themeBtn.addEventListener("click", () => {
+      const light = document.documentElement.classList.toggle("light");
+      themeBtn.textContent = light ? "Light" : "Dark";
+      themeBtn.setAttribute("aria-pressed", String(!light));
+    });
+    calc();
+  </script>
+</body>
+</html>
