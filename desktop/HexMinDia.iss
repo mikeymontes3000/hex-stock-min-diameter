@@ -48,13 +48,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Main executable produced by PyInstaller (--onefile)
 Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
-; AI-generated industrial images (copied next to the .exe so resource_path finds them)
-Source: "header.jpg"; DestDir: "{app}"; Flags: ignoreversion
-Source: "fitting.jpg"; DestDir: "{app}"; Flags: ignoreversion
-; Optional full-res background
-; Source: "bg_full.jpg"; DestDir: "{app}"; Flags: ignoreversion
-
-; If you prefer --onedir instead of --onefile, comment the three lines above and use:
+; If you prefer --onedir instead of --onefile, comment the line above and use:
 ; Source: "dist\HexMinDia\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]

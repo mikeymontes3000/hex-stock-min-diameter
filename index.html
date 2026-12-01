@@ -3,275 +3,806 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Hex Stock Min Diameter</title>
+  <title>Hex Stock Calculator</title>
+  <meta name="description" content="Minimum round stock diameter for a machined hex, and how many bars a run of parts needs." />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" />
+  <script>
+    // Set the theme before first paint: saved choice first, then the system setting.
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("hexstock.theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
   <style>
+    @font-face {
+      font-family: "Barlow Semi Condensed"; font-weight: 400; font-style: normal; font-display: swap;
+      src: url("fonts/BarlowSemiCondensed-Regular.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Barlow Semi Condensed"; font-weight: 500; font-style: normal; font-display: swap;
+      src: url("fonts/BarlowSemiCondensed-Medium.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Barlow Semi Condensed"; font-weight: 600; font-style: normal; font-display: swap;
+      src: url("fonts/BarlowSemiCondensed-SemiBold.woff2") format("woff2");
+    }
+
+    /* The page is the bench: quiet greys. The sheet is the one loud thing:
+       layout-fluid blue with bright scribed lines, amber for anything you lose
+       or allow for (corner buffer, blade cuts, drop). */
     :root {
-      --bg: #0b1220;
-      --surface: #121a2b;
-      --surface-2: #182236;
-      --fg: #e8eef8;
-      --muted: #8b97ab;
-      --primary: #00d4ff;
-      --accent: #00ff9f;
-      --hex: #ff6b35;
-      --border: rgba(255,255,255,0.08);
+      --page: #e7eaec;
+      --field: #ffffff;
+      --ink: #17212b;
+      --muted: #56636e;
+      --line: #c5ccd2;
+      --accent: #1f3a93;
+      --on-accent: #ffffff;
+      --bad: #b3261e;
+      --sheet: #1f3a93;
+      --scribe: #eaf0f8;
+      --scribe-dim: rgba(234, 240, 248, 0.68);
+      --scribe-line: rgba(234, 240, 248, 0.3);
+      --allow: #f6b94b;
+      color-scheme: light;
     }
-    html.light {
-      --bg: #f3f5f8;
-      --surface: #ffffff;
-      --surface-2: #eef1f6;
-      --fg: #121820;
-      --muted: #5c6778;
-      --primary: #0077aa;
-      --accent: #0a8a58;
-      --hex: #d35400;
-      --border: rgba(0,0,0,0.08);
+    :root[data-theme="dark"] {
+      --page: #0e1419;
+      --field: #18212a;
+      --ink: #e5eaee;
+      --muted: #96a3ae;
+      --line: #2c3843;
+      --accent: #a3b6ff;
+      --on-accent: #0e1419;
+      --bad: #ff8a80;
+      --sheet: #1d368a;
+      color-scheme: dark;
     }
-    * { box-sizing: border-box; }
-    html { -webkit-font-smoothing: antialiased; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
     body {
       margin: 0;
       min-height: 100dvh;
-      background: var(--bg);
-      color: var(--fg);
-      font-family: Barlow, "Segoe UI", system-ui, sans-serif;
+      background: var(--page);
+      color: var(--ink);
+      font-family: "Barlow Semi Condensed", Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+      font-size: 1rem;
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
     }
-    .wrap { max-width: 64rem; margin: 0 auto; padding: 1.25rem 1.5rem 2rem; }
-    .banner {
-      height: 10rem;
-      border-radius: 1rem;
-      overflow: hidden;
-      box-shadow: 0 0 0 1px var(--border);
-      background:
-        radial-gradient(circle at 18% 70%, #3a4558 0 18%, transparent 19%),
-        radial-gradient(circle at 82% 68%, #00d4ff22 0 22%, transparent 23%),
-        linear-gradient(90deg, #1a2233, #0e1624 40%, #1c283c);
-      position: relative;
+    button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1rem 3rem; }
+
+    /* Top bar */
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 0; }
+    .brand { display: flex; align-items: center; gap: 0.5rem; min-width: 0; margin: 0; font-size: 1.125rem; font-weight: 600; }
+    .brand svg { flex: none; width: 1.5rem; height: 1.5rem; }
+    .brand span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .controls { display: flex; align-items: center; gap: 0.5rem; flex: none; }
+
+    .seg { display: inline-flex; padding: 2px; background: var(--field); border: 1px solid var(--line); border-radius: 4px; }
+    .seg button { min-width: 2.5rem; height: 2.375rem; padding: 0 0.6rem; border-radius: 2px; color: var(--muted); font-weight: 500; }
+    .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+    .icon-btn {
+      display: grid; place-items: center; width: 2.75rem; height: 2.75rem;
+      background: var(--field); border: 1px solid var(--line); border-radius: 4px;
     }
-    .banner svg { width: 100%; height: 100%; display: block; }
-    header.top {
-      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem;
-      margin-top: 1.25rem; align-items: flex-start;
+    .icon-btn svg { width: 1.25rem; height: 1.25rem; }
+
+    /* Phone: one calculator at a time */
+    .views { display: grid; grid-template-columns: 1fr 1fr; width: 100%; max-width: 34rem; margin: 0 auto 0.875rem; }
+    .views button { height: 2.75rem; }
+
+    .tools { display: grid; }
+    .tool { min-width: 0; width: 100%; max-width: 34rem; margin: 0 auto; }
+    .tool h2 { margin: 0 0 0.75rem; font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
+
+    @media (max-width: 919px) {
+      .tool h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      .tools[data-view="stock"] #tool-bars,
+      .tools[data-view="bars"] #tool-stock { display: none; }
     }
-    h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.04em; color: var(--primary); }
-    .sub { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.9rem; max-width: 36rem; }
-    button {
-      font-family: inherit; cursor: pointer; border: 0;
+    @media (min-width: 920px) {
+      html { font-size: 106.25%; }
+      .wrap { padding: 0 2rem 3rem; }
+      .top { padding: 1.25rem 0 1.5rem; }
+      .views { display: none; }
+      .tools { grid-template-columns: 1fr 1fr; }
+      .tool { max-width: none; margin: 0; }
+      #tool-stock { padding-right: 2.25rem; border-right: 1px solid var(--line); }
+      #tool-bars { padding-left: 2.25rem; }
     }
-    .theme {
-      display: inline-flex; align-items: center; gap: 0.5rem;
-      min-height: 44px; padding: 0.5rem 0.9rem; border-radius: 0.75rem;
-      background: var(--surface); color: var(--fg); font-weight: 500;
-      box-shadow: 0 0 0 1px var(--border);
+
+    /* The sheet: drawing on top, title block underneath */
+    .sheet { padding: 6px; background: var(--sheet); color: var(--scribe); border-radius: 4px; }
+    .frame { border: 1px solid var(--scribe-line); }
+    .drawing { aspect-ratio: 360 / 250; }
+    .drawing svg { display: block; width: 100%; height: 100%; }
+    .drawing p { display: grid; place-items: center; height: 100%; margin: 0; padding: 1.5rem; text-align: center; color: var(--scribe-dim); }
+
+    .block { display: grid; grid-template-columns: 1fr 1fr; margin: 0; border-top: 1px solid var(--scribe-line); }
+    .cell { min-width: 0; padding: 0.55rem 0.75rem 0.65rem; }
+    .cell + .cell + .cell { border-left: 1px solid var(--scribe-line); }
+    .cell dt { font-size: 0.8125rem; color: var(--scribe-dim); }
+    .cell dd { margin: 0; font-size: 1.25rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+    .cell dd small { display: block; font-size: 0.8125rem; font-weight: 400; color: var(--scribe-dim); }
+    .cell-main { grid-column: 1 / -1; border-bottom: 1px solid var(--scribe-line); }
+    .cell-main dd { font-size: 2.75rem; line-height: 1.1; letter-spacing: -0.01em; }
+    .cell-main .unit { margin-left: 0.2em; font-size: 0.45em; font-weight: 500; letter-spacing: 0; }
+    .note { margin: 0; padding: 0.55rem 0.75rem 0.65rem; border-top: 1px solid var(--scribe-line); color: var(--allow); font-size: 0.9375rem; }
+
+    /* Drawing linework: object lines heavy, dimension and centre lines thin */
+    .sheet svg text { fill: var(--scribe); font-size: 13.5px; font-weight: 500; }
+    .sheet svg .t-dim { fill: var(--scribe-dim); font-weight: 400; }
+    .sheet svg .t-allow { fill: var(--allow); }
+    .obj { fill: none; stroke: var(--scribe); stroke-width: 1.75; }
+    .part { fill: rgba(234, 240, 248, 0.14); stroke: var(--scribe); stroke-width: 1.75; stroke-linejoin: round; }
+    .part-fill { fill: rgba(234, 240, 248, 0.2); }
+    .thin { fill: none; stroke: var(--scribe); stroke-width: 0.9; opacity: 0.85; }
+    .ctr { fill: none; stroke: var(--scribe); stroke-width: 0.8; stroke-dasharray: 16 3 3 3; opacity: 0.45; }
+    .hatch { stroke: var(--scribe); stroke-width: 0.8; opacity: 0.32; }
+    .solid { fill: var(--scribe); }
+    .allow { fill: none; stroke: var(--allow); stroke-width: 2; }
+    .allow-thin { fill: none; stroke: var(--allow); stroke-width: 0.9; }
+    .allow-solid { fill: var(--allow); }
+
+    /* Inputs */
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem 0.75rem; margin-top: 1.1rem; }
+    .field { min-width: 0; }
+    .field label { display: block; margin-bottom: 0.3rem; font-size: 0.9375rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .box { display: flex; align-items: center; height: 3rem; padding: 0 0.7rem; background: var(--field); border: 1px solid var(--line); border-radius: 4px; }
+    .box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .box input {
+      flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; outline: 0; background: none;
+      color: inherit; font: inherit; font-size: 1.25rem; font-weight: 500; text-align: right;
     }
-    .grid {
-      display: grid; gap: 1rem; margin-top: 1.5rem;
+    .box .unit { flex: none; min-width: 1.5rem; margin-left: 0.4rem; color: var(--muted); font-size: 0.9375rem; }
+    .field[data-invalid] .box { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+    .err { margin: 0.25rem 0 0; color: var(--bad); font-size: 0.8125rem; }
+
+    .sizes { grid-column: 1 / -1; min-width: 0; }
+    .sizes-label { margin: 0 0 0.35rem; font-size: 0.8125rem; color: var(--muted); }
+    .chips { display: flex; gap: 0.375rem; margin: 0 -1rem; padding: 0 1rem 0.25rem; overflow-x: auto; scrollbar-width: none; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chips button {
+      flex: none; min-width: 2.75rem; height: 2.375rem; padding: 0 0.6rem;
+      background: var(--field); border: 1px solid var(--line); border-radius: 4px; font-weight: 500;
     }
-    @media (min-width: 960px) { .grid { grid-template-columns: 1fr 1fr; } }
-    .card {
-      background: var(--surface); border-radius: 1rem; padding: 1.35rem 1.5rem;
-      box-shadow: 0 0 0 1px var(--border);
+    .chips button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    @media (min-width: 920px) {
+      .chips { flex-wrap: wrap; margin: 0; padding: 0; overflow: visible; }
     }
-    .kicker { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.18em; color: var(--primary); }
-    .seg { display: inline-flex; background: var(--surface-2); border-radius: 0.75rem; padding: 0.25rem; margin-top: 0.5rem; }
-    .seg button {
-      min-height: 44px; min-width: 4rem; padding: 0 1rem; border-radius: 0.5rem;
-      background: transparent; color: var(--muted); font-weight: 500;
-    }
-    .seg button.on { background: var(--surface); color: var(--primary); box-shadow: 0 0 0 1px var(--border); }
-    label { display: block; margin-top: 1.1rem; font-weight: 500; }
-    .row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
-    input {
-      flex: 1; min-height: 44px; border-radius: 0.75rem; border: 0;
-      background: var(--surface-2); color: var(--fg); text-align: right;
-      font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 1rem;
-      padding: 0 0.75rem; box-shadow: 0 0 0 1px var(--border); outline: none;
-    }
-    input:focus { box-shadow: 0 0 0 2px var(--primary); }
-    .unit { width: 2rem; color: var(--muted); font-size: 0.9rem; }
-    .formula {
-      margin-top: 1.5rem; background: var(--surface-2); border-radius: 0.75rem;
-      padding: 0.75rem 1rem; color: var(--muted); font-family: "IBM Plex Mono", monospace; font-size: 0.75rem;
-    }
-    .muted { color: var(--muted); font-size: 0.9rem; }
-    .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; color: var(--fg); font-variant-numeric: tabular-nums; }
-    .dia-box {
-      margin-top: 1.25rem; background: var(--surface-2); border-radius: 0.75rem;
-      padding: 1.25rem; text-align: center;
-    }
-    .dia-box .k { font-size: 0.7rem; letter-spacing: 0.16em; color: var(--muted); font-weight: 600; }
-    .dia {
-      margin: 0.25rem 0 0; font-family: "IBM Plex Mono", monospace;
-      font-size: 2.1rem; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums;
-    }
-    .ex { margin-top: 0.75rem; font-size: 0.75rem; color: var(--muted); }
-    .viz { margin-top: 1rem; background: var(--bg); border-radius: 0.75rem; padding: 0.5rem 0.75rem 0.75rem; }
-    .viz h3 { margin: 0; font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
-    .legend { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; font-size: 0.7rem; margin: 0.5rem 0; }
-    .legend .c { color: var(--primary); }
-    .legend .h { color: var(--hex); }
-    .legend .g { color: var(--accent); }
-    .viz svg { display: block; width: 100%; max-height: 18rem; height: auto; }
+
+    /* How the number was reached */
+    .working { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9375rem; }
+    .working p { margin: 0 0 0.6rem; max-width: 34rem; }
+    .working .math { color: var(--ink); font-weight: 500; line-height: 1.65; }
+    .reset { height: 2.375rem; padding: 0 0.75rem; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font-weight: 500; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <div class="banner" aria-hidden="true">
-      <svg viewBox="0 0 900 220" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#c5d0dc"/>
-            <stop offset="50%" stop-color="#8a97a8"/>
-            <stop offset="100%" stop-color="#5c6878"/>
-          </linearGradient>
-        </defs>
-        <rect width="900" height="220" fill="#0e1624"/>
-        <ellipse cx="170" cy="128" rx="210" ry="42" fill="#00d4ff" opacity="0.08"/>
-        <ellipse cx="170" cy="118" rx="200" ry="36" fill="url(#steel)"/>
-        <ellipse cx="170" cy="90" rx="200" ry="36" fill="url(#steel)"/>
-        <ellipse cx="170" cy="90" rx="70" ry="14" fill="#1a2230"/>
-        <polygon points="620,70 760,95 760,155 620,180 480,155 480,95" fill="none" stroke="#ff6b35" stroke-width="5"/>
-        <polygon points="620,82 740,102 740,148 620,168 500,148 500,102" fill="#9aa8b8"/>
-        <circle cx="760" cy="40" r="50" fill="none" stroke="#00d4ff" stroke-width="3" opacity="0.35"/>
-      </svg>
-    </div>
-
     <header class="top">
-      <div>
-        <h1>HEX STOCK → MIN DIAMETER</h1>
-        <p class="sub">Minimum round stock diameter to machine a hex with a corner buffer. Updates as you type.</p>
+      <h1 class="brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <polygon points="12,3.2 19.62,7.6 19.62,16.4 12,20.8 4.38,16.4 4.38,7.6" fill="currentColor" />
+        </svg>
+        <span>Hex stock calculator</span>
+      </h1>
+      <div class="controls">
+        <div class="seg" role="group" aria-label="Units">
+          <button type="button" id="unitIn" aria-pressed="true">in</button>
+          <button type="button" id="unitMm" aria-pressed="false">mm</button>
+        </div>
+        <button type="button" class="icon-btn" id="themeBtn" aria-label="Switch to dark theme">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M10 2.75a7.25 7.25 0 0 1 0 14.5z" fill="currentColor" />
+          </svg>
+        </button>
       </div>
-      <button class="theme" id="themeBtn" type="button" aria-pressed="true">Dark</button>
     </header>
 
-    <div class="grid">
-      <section class="card">
-        <div class="kicker">INPUTS</div>
-        <p class="muted" style="margin:1rem 0 0">Units</p>
-        <div class="seg" role="group" aria-label="Units">
-          <button type="button" id="btnIn" class="on">Inch</button>
-          <button type="button" id="btnMm">mm</button>
+    <nav class="views seg" aria-label="Calculator">
+      <button type="button" id="viewStock" aria-pressed="true">Stock diameter</button>
+      <button type="button" id="viewBars" aria-pressed="false">Bar quantity</button>
+    </nav>
+
+    <main class="tools" id="tools" data-view="stock">
+      <section class="tool" id="tool-stock" aria-labelledby="h-stock">
+        <h2 id="h-stock">Stock diameter</h2>
+
+        <div class="sheet">
+          <div class="frame">
+            <div class="drawing" id="stockDrawing"></div>
+            <dl class="block">
+              <div class="cell cell-main">
+                <dt>Min stock diameter</dt>
+                <dd><output id="diaOut" for="hex buf">&ndash;</output><span class="unit" id="diaUnit" data-unit="len">in</span></dd>
+              </div>
+              <div class="cell">
+                <dt>Across corners</dt>
+                <dd id="acOut">&ndash;</dd>
+              </div>
+              <div class="cell">
+                <dt id="nextLabel">Next 1/16 in up</dt>
+                <dd id="nextOut">&ndash;</dd>
+              </div>
+            </dl>
+          </div>
         </div>
-        <label>
-          Hex size (flat-to-flat / AF)
-          <span class="row">
-            <input id="hex" type="text" inputmode="decimal" value="0.750" aria-label="Hex flat-to-flat size" />
-            <span class="unit" id="hexUnit">in</span>
-          </span>
-        </label>
-        <label>
-          Corner buffer (min clearance)
-          <span class="row">
-            <input id="buf" type="text" inputmode="decimal" value="0.020" aria-label="Corner buffer" />
-            <span class="unit" id="bufUnit">in</span>
-          </span>
-        </label>
-        <div class="formula">R = AF / √3<br/>Min Dia = 2 × (R + buffer)</div>
+
+        <div class="fields">
+          <div class="field" id="f-hex">
+            <label for="hex">Hex size, across flats</label>
+            <div class="box">
+              <input id="hex" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-describedby="e-hex" />
+              <span class="unit" data-unit="len">in</span>
+            </div>
+            <p class="err" id="e-hex" hidden>Enter a size above 0</p>
+          </div>
+          <div class="field" id="f-buf">
+            <label for="buf">Corner buffer</label>
+            <div class="box">
+              <input id="buf" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-describedby="e-buf" />
+              <span class="unit" data-unit="len">in</span>
+            </div>
+            <p class="err" id="e-buf" hidden>Enter 0 or more</p>
+          </div>
+          <div class="sizes">
+            <p class="sizes-label" id="sizesLabel">Common hex sizes</p>
+            <div class="chips" id="chips" role="group" aria-labelledby="sizesLabel"></div>
+          </div>
+        </div>
+
+        <div class="working">
+          <p>The smallest round bar that cleans up to this hex, leaving the buffer between each corner and the outside of the bar.</p>
+          <p class="math" id="stockMath"></p>
+          <button type="button" class="reset" id="resetStock">Reset stock diameter</button>
+        </div>
       </section>
 
-      <section class="card">
-        <div class="kicker">RESULTS</div>
-        <p class="muted" style="margin:1rem 0 0.25rem">Hex circumradius (R): <span class="mono" id="rOut">—</span></p>
-        <p class="muted">Buffered radius: <span class="mono" id="brOut">—</span></p>
-        <div class="dia-box">
-          <div class="k">MIN DIAMETER</div>
-          <p class="dia" id="diaOut">—</p>
+      <section class="tool" id="tool-bars" aria-labelledby="h-bars">
+        <h2 id="h-bars">Bar quantity</h2>
+
+        <div class="sheet">
+          <div class="frame">
+            <div class="drawing" id="barsDrawing"></div>
+            <dl class="block">
+              <div class="cell cell-main">
+                <dt>Bars required</dt>
+                <dd><output id="barsOut" for="tl blade qty bar">&ndash;</output><span class="unit" id="barsUnit"></span></dd>
+              </div>
+              <div class="cell">
+                <dt>Min length required</dt>
+                <dd id="lenOut">&ndash;</dd>
+              </div>
+              <div class="cell">
+                <dt>Parts per bar</dt>
+                <dd id="ppbOut">&ndash;</dd>
+              </div>
+            </dl>
+            <p class="note" id="barsNote" hidden></p>
+          </div>
         </div>
-        <p class="ex">Example: 0.750 AF + 0.020 buffer → ≈ 0.9060 in</p>
-        <div class="viz">
-          <h3>Geometry preview (relative)</h3>
-          <ul class="legend">
-            <li class="c">Cyan — min stock Ø</li>
-            <li class="h">Orange — hex AF</li>
-            <li class="g">Green — buffer gap</li>
-          </ul>
-          <div id="svgWrap"></div>
+
+        <div class="fields">
+          <div class="field" id="f-tl">
+            <label for="tl">Part total length (T/L)</label>
+            <div class="box">
+              <input id="tl" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-describedby="e-tl" />
+              <span class="unit" data-unit="len">in</span>
+            </div>
+            <p class="err" id="e-tl" hidden>Enter a length above 0</p>
+          </div>
+          <div class="field" id="f-blade">
+            <label for="blade">Blade thickness</label>
+            <div class="box">
+              <input id="blade" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-describedby="e-blade" />
+              <span class="unit" data-unit="len">in</span>
+            </div>
+            <p class="err" id="e-blade" hidden>Enter 0 or more</p>
+          </div>
+          <div class="field" id="f-qty">
+            <label for="qty">Quantity</label>
+            <div class="box">
+              <input id="qty" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-describedby="e-qty" />
+              <span class="unit">pcs</span>
+            </div>
+            <p class="err" id="e-qty" hidden>Enter a whole number, 1 or more</p>
+          </div>
+          <div class="field" id="f-bar">
+            <label for="bar">Bar length</label>
+            <div class="box">
+              <input id="bar" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-describedby="e-bar" />
+              <span class="unit" data-unit="bar">ft</span>
+            </div>
+            <p class="err" id="e-bar" hidden>Enter a length above 0</p>
+          </div>
+        </div>
+
+        <div class="working">
+          <p>Each part uses its total length plus one blade thickness. Bars are counted in whole parts, because a part can't run across two bars.</p>
+          <p class="math" id="barsMath"></p>
+          <button type="button" class="reset" id="resetBars">Reset bar quantity</button>
         </div>
       </section>
-    </div>
+    </main>
   </div>
 
+  <!-- The arithmetic, kept free of the page so tests/calc.test.js can load it on its own.
+       desktop/hexcalc.py mirrors it for the desktop app; keep the two in step. -->
+  <script id="calc">
+    const HexCalc = (() => {
+      const EPS = 1e-9;
+      // Across corners = across flats x 2/sqrt(3)
+      const CORNER_FACTOR = 2 / Math.sqrt(3);
+
+      // Reads "0.75", ".75", "3/4", "1 1/2" or "1-1/2". Returns NaN for anything else,
+      // commas included: "1,250" is rejected rather than guessed at.
+      function parseNumber(text) {
+        const s = String(text == null ? "" : text).trim();
+        let m;
+        if (/^(\d+\.?\d*|\.\d+)$/.test(s)) return parseFloat(s);
+        if ((m = /^(\d+)\s*[-\s]\s*(\d+)\s*\/\s*(\d+)$/.exec(s))) return +m[3] ? +m[1] + +m[2] / +m[3] : NaN;
+        if ((m = /^(\d+)\s*\/\s*(\d+)$/.exec(s))) return +m[2] ? +m[1] / +m[2] : NaN;
+        return NaN;
+      }
+
+      // Hex across flats + buffer at each corner -> smallest round bar.
+      function stock(acrossFlats, buffer) {
+        const acrossCorners = acrossFlats * CORNER_FACTOR;
+        return { acrossCorners, minDia: acrossCorners + 2 * buffer };
+      }
+
+      // Smallest multiple of `step` that is not below `value`.
+      function nextSizeUp(value, step) {
+        return Math.ceil(value / step - EPS) * step;
+      }
+
+      // 0.9375 -> "15/16", 1.125 -> "1-1/8" (value is rounded to the nearest 1/denominator).
+      function fraction(value, denominator) {
+        let n = Math.round(value * denominator);
+        const whole = Math.floor(n / denominator);
+        n -= whole * denominator;
+        if (!n) return String(whole);
+        let d = denominator;
+        for (let a = n, b = d; ; ) {
+          if (!b) { n /= a; d /= a; break; }
+          [a, b] = [b, a % b];
+        }
+        return (whole ? whole + "-" : "") + n + "/" + d;
+      }
+
+      // (part length + blade thickness) x quantity = min length required.
+      // Bars are counted in whole parts per bar, so the count never comes out short.
+      function bars(partLength, blade, qty, barLength) {
+        const perPart = partLength + blade;
+        const minLength = perPart * qty;
+        const barsByLength = minLength / barLength;
+        const partsPerBar = Math.floor(barLength / perPart + EPS);
+        const out = {
+          blade, perPart, minLength, barLength, barsByLength,
+          barsByLengthRounded: Math.ceil(barsByLength - EPS),
+          partsPerBar, fits: partsPerBar >= 1,
+        };
+        if (!out.fits) return out;
+        out.bars = Math.ceil(qty / partsPerBar);
+        out.lastBarParts = qty - (out.bars - 1) * partsPerBar;
+        out.fullBars = out.lastBarParts === partsPerBar ? out.bars : out.bars - 1;
+        out.dropPerBar = Math.max(0, barLength - partsPerBar * perPart);
+        out.lastBarLeftover = Math.max(0, barLength - out.lastBarParts * perPart);
+        return out;
+      }
+
+      return { CORNER_FACTOR, parseNumber, stock, nextSizeUp, fraction, bars };
+    })();
+    if (typeof module === "object" && module.exports) module.exports = HexCalc;
+  </script>
+
   <script>
-    const IN_TO_MM = 25.4;
-    let unit = "in";
-    const hexEl = document.getElementById("hex");
-    const bufEl = document.getElementById("buf");
-    const themeBtn = document.getElementById("themeBtn");
+    (function () {
+      const C = HexCalc;
+      const $ = (id) => document.getElementById(id);
+      const MM_PER_IN = 25.4;
+      const M_PER_FT = 0.3048;
+      const STORE = "hexstock.v1";
 
-    function fmt(n) { return unit === "in" ? n.toFixed(4) : n.toFixed(3); }
-    function parsePos(s) { const n = Number(s); return Number.isFinite(n) && n > 0 ? n : null; }
-    function parseNN(s) { const n = Number(s); return Number.isFinite(n) && n >= 0 ? n : null; }
+      // Defaults are in inch units (bar length in feet).
+      const DEFAULTS = { hex: "0.750", buf: "0.020", tl: "2.500", blade: "0.125", qty: "100", bar: "12" };
+      const KIND = { hex: "len", buf: "len", tl: "len", blade: "len", qty: "count", bar: "bar" };
+      const TOOLS = { stock: ["hex", "buf"], bars: ["tl", "blade", "qty", "bar"] };
+      const NAMES = Object.keys(DEFAULTS);
+      const MESSAGES = {
+        hex: "Enter a size above 0", buf: "Enter 0 or more", tl: "Enter a length above 0",
+        blade: "Enter 0 or more", qty: "Enter a whole number, 1 or more", bar: "Enter a length above 0",
+      };
 
-    function switchUnit(next) {
-      if (next === unit) return;
-      const af = Number(hexEl.value), buf = Number(bufEl.value);
-      const f = unit === "in" ? IN_TO_MM : 1 / IN_TO_MM;
-      if (Number.isFinite(af) && af > 0) hexEl.value = (next === "in" ? (af / IN_TO_MM) : (af * IN_TO_MM)).toFixed(next === "in" ? 4 : 3);
-      if (Number.isFinite(buf) && buf >= 0) bufEl.value = (next === "in" ? (buf / IN_TO_MM) : (buf * IN_TO_MM)).toFixed(next === "in" ? 4 : 3);
-      unit = next;
-      document.getElementById("btnIn").classList.toggle("on", unit === "in");
-      document.getElementById("btnMm").classList.toggle("on", unit === "mm");
-      document.getElementById("hexUnit").textContent = unit;
-      document.getElementById("bufUnit").textContent = unit;
-      calc();
-    }
+      const INCH_SIZES = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26, 28, 30, 32].map((n) => n / 16);
+      const MM_SIZES = [8, 10, 11, 13, 14, 16, 17, 18, 19, 21, 22, 24, 27, 30, 32, 36, 41, 46, 50];
 
-    function draw(r, br) {
-      const wrap = document.getElementById("svgWrap");
-      if (r == null) { wrap.innerHTML = '<p class="muted" style="text-align:center;padding:3rem 0">Enter a valid hex size</p>'; return; }
-      const vb = 260, cx = 130, cy = 130, pad = 10;
-      const scale = (vb / 2 - pad) / Math.max(br, 1e-9);
-      const rHex = r * scale, rOuter = br * scale;
-      const pts = [];
-      const ticks = [];
-      for (let i = 0; i < 6; i++) {
-        const a = (30 + i * 60) * Math.PI / 180;
-        pts.push(`${cx + rHex * Math.cos(a)},${cy + rHex * Math.sin(a)}`);
-        ticks.push(`<line x1="${cx + rHex * Math.cos(a)}" y1="${cy + rHex * Math.sin(a)}" x2="${cx + rOuter * Math.cos(a)}" y2="${cy + rOuter * Math.sin(a)}" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="2 2"/>`);
+      let unit = "in";
+      let view = "stock";
+      // Each field keeps what was typed per unit, so switching in -> mm -> in gives back exactly what you typed.
+      let vals = {};
+
+      /* ---------- formatting ---------- */
+      const other = (u) => (u === "in" ? "mm" : "in");
+      const trimZeros = (s) => (s.indexOf(".") === -1 ? s : s.replace(/0+$/, "").replace(/\.$/, ""));
+      const fmtDia = (n) => n.toFixed(unit === "in" ? 4 : 3);
+      const fixed = (n, places) => n.toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places });
+      const fmtLen = (n) => fixed(n, unit === "in" ? 3 : 2);
+      const fmtInput = (n) => (unit === "in" ? n.toFixed(4).replace(/0$/, "") : trimZeros(n.toFixed(3)));
+      const count = (n) => n.toLocaleString("en-US");
+      const plural = (n, word) => count(n) + " " + word + (n === 1 ? "" : "s");
+      const barUnit = () => (unit === "in" ? "ft" : "m");
+
+      function convert(name, text, to) {
+        const n = C.parseNumber(text);
+        if (KIND[name] === "count" || !isFinite(n)) return text;
+        if (KIND[name] === "bar") return trimZeros(to === "mm" ? (n * M_PER_FT).toFixed(4) : (n / M_PER_FT).toFixed(3));
+        return to === "mm" ? (n * MM_PER_IN).toFixed(3) : (n / MM_PER_IN).toFixed(4);
       }
-      wrap.innerHTML = `<svg viewBox="0 0 ${vb} ${vb}" role="img" aria-label="Hex inscribed in min stock circle">
-        <circle cx="${cx}" cy="${cy}" r="${rOuter}" fill="none" stroke="var(--primary)" stroke-width="2.5"/>
-        <circle cx="${cx}" cy="${cy}" r="${rHex}" fill="none" stroke="var(--muted)" stroke-width="1.25" stroke-dasharray="4 3"/>
-        <polygon points="${pts.join(" ")}" fill="none" stroke="var(--hex)" stroke-width="2.5" stroke-linejoin="round"/>
-        ${ticks.join("")}
-        <line x1="${cx-7}" y1="${cy}" x2="${cx+7}" y2="${cy}" stroke="var(--muted)"/>
-        <line x1="${cx}" y1="${cy-7}" x2="${cx}" y2="${cy+7}" stroke="var(--muted)"/>
-      </svg>`;
-    }
 
-    function calc() {
-      const af = parsePos(hexEl.value);
-      const buf = parseNN(bufEl.value);
-      const u = unit;
-      if (af == null || buf == null) {
-        document.getElementById("rOut").textContent = "—";
-        document.getElementById("brOut").textContent = "—";
-        document.getElementById("diaOut").textContent = "—";
-        draw(null);
-        return;
+      /* ---------- state ---------- */
+      function setDefault(name) {
+        vals[name] = { in: DEFAULTS[name], mm: null };
+        if (unit === "mm") vals[name].mm = convert(name, DEFAULTS[name], "mm");
       }
-      const R = af / Math.sqrt(3);
-      const bR = R + buf;
-      const dia = 2 * bR;
-      document.getElementById("rOut").textContent = `${fmt(R)} ${u}`;
-      document.getElementById("brOut").textContent = `${fmt(bR)} ${u}`;
-      document.getElementById("diaOut").textContent = `${fmt(dia)} ${u}`;
-      draw(R, bR);
-    }
 
-    hexEl.addEventListener("input", calc);
-    bufEl.addEventListener("input", calc);
-    document.getElementById("btnIn").addEventListener("click", () => switchUnit("in"));
-    document.getElementById("btnMm").addEventListener("click", () => switchUnit("mm"));
-    themeBtn.addEventListener("click", () => {
-      const light = document.documentElement.classList.toggle("light");
-      themeBtn.textContent = light ? "Light" : "Dark";
-      themeBtn.setAttribute("aria-pressed", String(!light));
-    });
-    calc();
+      function load() {
+        NAMES.forEach(setDefault);
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORE) || "null");
+          if (!saved) return;
+          if (saved.unit === "in" || saved.unit === "mm") unit = saved.unit;
+          if (saved.view === "stock" || saved.view === "bars") view = saved.view;
+          NAMES.forEach((name) => {
+            const v = saved.vals && saved.vals[name];
+            const ok = (x) => x === null || typeof x === "string";
+            if (v && ok(v.in) && ok(v.mm) && typeof v[unit] === "string") vals[name] = { in: v.in, mm: v.mm };
+            else setDefault(name);
+          });
+        } catch (e) { /* storage unavailable: start from the defaults */ }
+      }
+
+      function save() {
+        try { localStorage.setItem(STORE, JSON.stringify({ unit, view, vals })); } catch (e) {}
+      }
+
+      /* ---------- drawings ---------- */
+      const r2 = (n) => String(Math.round(n * 100) / 100);
+
+      // Arrowhead with its tip at (x, y), pointing along `angle`.
+      function arrow(x, y, angle, cls) {
+        const len = 9, half = 2.8;
+        const bx = x - len * Math.cos(angle), by = y - len * Math.sin(angle);
+        const px = -Math.sin(angle) * half, py = Math.cos(angle) * half;
+        return `<polygon class="${cls || "solid"}" points="${r2(x)},${r2(y)} ${r2(bx + px)},${r2(by + py)} ${r2(bx - px)},${r2(by - py)}"/>`;
+      }
+
+      function drawStock(res, afText, bufText, hasBuffer) {
+        const cx = 176, cy = 112, R = 88;
+        const rHex = (R * res.acrossCorners) / res.minDia;
+        const half = rHex * Math.cos(Math.PI / 6);
+        const corners = [];
+        for (let i = 0; i < 6; i++) {
+          const a = ((30 + i * 60) * Math.PI) / 180;
+          corners.push([Math.cos(a), Math.sin(a)]);
+        }
+        const hexPts = corners.map(([c, s]) => `${r2(cx + rHex * c)},${r2(cy + rHex * s)}`);
+        const ring = `M${cx - R},${cy}a${R},${R} 0 1 0 ${2 * R},0a${R},${R} 0 1 0 ${-2 * R},0ZM${hexPts.join("L")}Z`;
+
+        let s = `<svg viewBox="0 0 360 250" role="img" aria-label="Drawing: ${afText} ${unit} hex inside ${fmtDia(res.minDia)} ${unit} round stock">`;
+        s += `<defs><pattern id="hatchRing" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hatch" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>`;
+        s += `<path d="${ring}" fill="url(#hatchRing)" fill-rule="evenodd"/>`;
+        s += `<polygon class="part" points="${hexPts.join(" ")}"/>`;
+        s += `<circle class="obj" cx="${cx}" cy="${cy}" r="${R}"/>`;
+        s += `<line class="ctr" x1="${cx - R - 9}" y1="${cy}" x2="${cx + R + 9}" y2="${cy}"/>`;
+        s += `<line class="ctr" x1="${cx}" y1="${cy - R - 9}" x2="${cx}" y2="${cy + R + 9}"/>`;
+
+        // Corner buffer: amber between each corner and the bar.
+        if (hasBuffer) {
+          corners.forEach(([c, sn]) => {
+            s += `<line class="allow" x1="${r2(cx + rHex * c)}" y1="${r2(cy + rHex * sn)}" x2="${r2(cx + R * c)}" y2="${r2(cy + R * sn)}"/>`;
+          });
+          const gy = cy - (R + rHex) / 2;
+          s += `<circle class="allow-solid" cx="${cx}" cy="${r2(gy)}" r="2.2"/>`;
+          s += `<polyline class="allow-thin" points="${cx},${r2(gy)} ${cx - 34},13 ${cx - 46},13"/>`;
+          s += `<text class="t-allow" x="${cx - 50}" y="17.5" text-anchor="end">${bufText} buffer</text>`;
+        }
+
+        // Across flats
+        const xl = cx - half, xr = cx + half, yd = 236;
+        s += `<line class="thin" x1="${r2(xl)}" y1="${r2(cy + rHex / 2 + 5)}" x2="${r2(xl)}" y2="${yd + 5}"/>`;
+        s += `<line class="thin" x1="${r2(xr)}" y1="${r2(cy + rHex / 2 + 5)}" x2="${r2(xr)}" y2="${yd + 5}"/>`;
+        s += `<line class="thin" x1="${r2(xl)}" y1="${yd}" x2="${r2(xr)}" y2="${yd}"/>`;
+        s += arrow(xl, yd, Math.PI) + arrow(xr, yd, 0);
+        s += `<text x="${cx}" y="${yd - 6}" text-anchor="middle">${afText} <tspan class="t-dim">across flats</tspan></text>`;
+
+        // Stock diameter leader
+        const a = (38 * Math.PI) / 180;
+        const px = cx + R * Math.cos(a), py = cy - R * Math.sin(a);
+        const qx = cx + (R + 26) * Math.cos(a), qy = cy - (R + 26) * Math.sin(a);
+        s += `<polyline class="thin" points="${r2(px)},${r2(py)} ${r2(qx)},${r2(qy)} ${r2(qx + 10)},${r2(qy)}"/>`;
+        s += arrow(px, py, Math.atan2(py - qy, px - qx));
+        s += `<text x="${r2(qx + 14)}" y="${r2(qy + 4.5)}">Ø ${fmtDia(res.minDia)}</text>`;
+        return s + "</svg>";
+      }
+
+      function drawBars(res, barText) {
+        const x0 = 20, x1 = 340, barH = 32;
+        const scale = (x1 - x0) / res.barLength;
+        const rows = [];
+        if (res.fullBars > 0) {
+          rows.push({
+            left: res.fullBars === 1 ? "1 full bar" : count(res.fullBars) + " full bars",
+            right: plural(res.partsPerBar, "part") + (res.fullBars > 1 ? " each" : ""),
+            parts: res.partsPerBar, rest: res.dropPerBar, drop: true,
+          });
+        }
+        if (res.lastBarParts < res.partsPerBar) {
+          rows.push({
+            left: res.bars === 1 ? "1 bar" : "Last bar",
+            right: plural(res.lastBarParts, "part"),
+            parts: res.lastBarParts, rest: res.lastBarLeftover, drop: false,
+          });
+        }
+
+        let s = `<svg viewBox="0 0 360 250" role="img" aria-label="Cut layout: ${plural(res.bars, "bar")}, ${plural(res.partsPerBar, "part")} per bar">`;
+        s += `<defs><pattern id="hatchDrop" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="allow-thin" x1="0" y1="0" x2="0" y2="5"/></pattern></defs>`;
+
+        // Bar length across the top
+        s += `<line class="thin" x1="${x0}" y1="30" x2="${x1}" y2="30"/>`;
+        s += `<line class="thin" x1="${x0}" y1="24" x2="${x0}" y2="36"/><line class="thin" x1="${x1}" y1="24" x2="${x1}" y2="36"/>`;
+        s += arrow(x0, 30, Math.PI) + arrow(x1, 30, 0);
+        s += `<text x="180" y="23" text-anchor="middle">${barText} <tspan class="t-dim">bar</tspan></text>`;
+
+        rows.forEach((row, i) => {
+          const top = (rows.length === 1 ? 122 : 76) + i * 96;
+          const seg = res.perPart * scale;
+          const kerf = res.blade * scale;
+          const used = Math.min(x1 - x0, row.parts * seg);
+          s += `<text x="${x0}" y="${top - 8}">${row.left}</text>`;
+          s += `<text class="t-dim" x="${x1}" y="${top - 8}" text-anchor="end">${row.right}</text>`;
+          s += `<rect class="part-fill" x="${x0}" y="${top}" width="${r2(used)}" height="${barH}"/>`;
+          if (row.drop && row.rest * scale > 0.4) {
+            s += `<rect x="${r2(x0 + used)}" y="${top}" width="${r2(x1 - x0 - used)}" height="${barH}" fill="url(#hatchDrop)"/>`;
+          }
+          // Blade cuts, drawn while they are far enough apart to read
+          if (seg >= 2.2) {
+            const w = Math.max(kerf, Math.min(1.2, seg / 6));
+            for (let p = 1; p <= row.parts; p++) {
+              const x = x0 + p * seg - kerf / 2;
+              if (x > x1 + 0.01) break;
+              s += `<line x1="${r2(x)}" y1="${top}" x2="${r2(x)}" y2="${top + barH}" stroke="var(--allow)" stroke-width="${r2(w)}"/>`;
+            }
+          }
+          s += `<rect class="obj" x="${x0}" y="${top}" width="${x1 - x0}" height="${barH}"/>`;
+          if (row.rest * scale > 0.4) {
+            s += row.drop
+              ? `<text class="t-allow" x="${x1}" y="${top + barH + 17}" text-anchor="end">${fmtLen(row.rest)} ${unit} drop</text>`
+              : `<text class="t-dim" x="${x1}" y="${top + barH + 17}" text-anchor="end">${fmtLen(row.rest)} ${unit} left over</text>`;
+          }
+        });
+        return s + "</svg>";
+      }
+
+      /* ---------- rendering ---------- */
+      function read(name) {
+        const text = $(name).value.trim();
+        const n = C.parseNumber(text);
+        let ok = isFinite(n);
+        if (ok) {
+          if (name === "buf" || name === "blade") ok = n >= 0;
+          else if (name === "qty") ok = n >= 1 && Number.isInteger(n) && /^\d+$/.test(text);
+          else ok = n > 0;
+        }
+        const bad = text !== "" && !ok;
+        const field = $("f-" + name);
+        if (bad) field.setAttribute("data-invalid", ""); else field.removeAttribute("data-invalid");
+        $(name).setAttribute("aria-invalid", String(bad));
+        $("e-" + name).textContent = text.indexOf(",") === -1 ? MESSAGES[name]
+          : name === "qty" ? "Enter a whole number, without commas" : "Use a decimal point, without commas";
+        $("e-" + name).hidden = !bad;
+        return ok ? n : null;
+      }
+
+      function renderStock() {
+        const af = read("hex"), buf = read("buf");
+        if (af == null || buf == null) {
+          $("stockDrawing").innerHTML = "<p>Enter a hex size and a corner buffer to see the stock diameter.</p>";
+          $("diaOut").textContent = "–";
+          $("diaUnit").hidden = true;
+          $("acOut").textContent = "–";
+          $("nextOut").textContent = "–";
+          $("stockMath").textContent = "";
+          return;
+        }
+        const res = C.stock(af, buf);
+        const afText = fmtInput(af), bufText = fmtInput(buf);
+        $("stockDrawing").innerHTML = drawStock(res, afText, bufText, buf > 0);
+        $("diaOut").textContent = fmtDia(res.minDia);
+        $("diaUnit").hidden = false;
+        $("acOut").textContent = `${fmtDia(res.acrossCorners)} ${unit}`;
+        if (unit === "in") {
+          const next = C.nextSizeUp(res.minDia, 1 / 16);
+          $("nextOut").innerHTML = `${C.fraction(next, 16)} in<small>${next.toFixed(4)} in</small>`;
+        } else {
+          $("nextOut").textContent = `${C.nextSizeUp(res.minDia, 1)} mm`;
+        }
+        $("stockMath").innerHTML =
+          `${afText} × 1.1547 = ${fmtDia(res.acrossCorners)} ${unit} across corners<br>` +
+          `${fmtDia(res.acrossCorners)} + 2 × ${bufText} = ${fmtDia(res.minDia)} ${unit} min diameter`;
+      }
+
+      function renderBars() {
+        const tl = read("tl"), blade = read("blade"), qty = read("qty"), bar = read("bar");
+        const blank = (msg) => {
+          $("barsDrawing").innerHTML = `<p>${msg}</p>`;
+          $("barsOut").textContent = "–";
+          $("barsUnit").textContent = "";
+          $("lenOut").textContent = "–";
+          $("ppbOut").textContent = "–";
+          $("barsNote").hidden = true;
+          $("barsMath").textContent = "";
+        };
+        if (tl == null || blade == null || qty == null || bar == null) {
+          blank("Enter the part length, blade thickness, quantity and bar length to see the bar count.");
+          return;
+        }
+        const barLength = bar * (unit === "in" ? 12 : 1000);
+        const res = C.bars(tl, blade, qty, barLength);
+        const barText = `${trimZeros(String(bar))} ${barUnit()}`;
+        const big = unit === "in" ? `${fixed(res.minLength / 12, 2)} ft` : `${fixed(res.minLength / 1000, 3)} m`;
+        const lengthLine =
+          `(${fmtInput(tl)} + ${fmtInput(blade)}) × ${count(qty)} = ${fmtLen(res.minLength)} ${unit} min length<br>` +
+          `${fmtLen(res.minLength)} ÷ ${trimZeros(fmtLen(barLength))} = ${fixed(res.barsByLength, 2)} bars by length`;
+
+        if (!res.fits) {
+          blank(`A ${fmtInput(tl)} ${unit} part plus the blade is longer than a ${barText} bar. Enter a longer bar length.`);
+          $("lenOut").innerHTML = `${fmtLen(res.minLength)} ${unit}<small>${big}</small>`;
+          $("ppbOut").textContent = "0";
+          $("barsMath").innerHTML = lengthLine;
+          return;
+        }
+        $("barsDrawing").innerHTML = drawBars(res, barText);
+        $("barsOut").textContent = count(res.bars);
+        $("barsUnit").textContent = `× ${barText}`;
+        $("lenOut").innerHTML = `${fmtLen(res.minLength)} ${unit}<small>${big}</small>`;
+        $("ppbOut").textContent = count(res.partsPerBar);
+        const short = res.bars > res.barsByLengthRounded;
+        $("barsNote").hidden = !short;
+        if (short) {
+          $("barsNote").textContent =
+            `Length alone gives ${plural(res.barsByLengthRounded, "bar")}, but only ${plural(res.partsPerBar, "whole part")} ` +
+            `${res.partsPerBar === 1 ? "fits" : "fit"} on a bar, so ${plural(qty, "part")} ${qty === 1 ? "takes" : "take"} ${count(res.bars)}.`;
+        }
+        $("barsMath").innerHTML = lengthLine +
+          `<br>${plural(res.partsPerBar, "whole part")} per bar, so ${plural(qty, "part")} ${qty === 1 ? "takes" : "take"} ${plural(res.bars, "bar")}`;
+      }
+
+      let chipUnit = null;
+      function renderChips() {
+        // Built once per unit; after that only the selected state changes, so keyboard focus stays put.
+        if (chipUnit !== unit) {
+          const sizes = unit === "in" ? INCH_SIZES : MM_SIZES;
+          $("chips").innerHTML = sizes
+            .map((v) => {
+              const label = unit === "in" ? C.fraction(v, 16) : String(v);
+              return `<button type="button" data-size="${v}" aria-pressed="false" aria-label="${label} ${unit}">${label}</button>`;
+            })
+            .join("");
+          chipUnit = unit;
+        }
+        const current = C.parseNumber($("hex").value);
+        $("chips").querySelectorAll("button").forEach((b) => {
+          const on = isFinite(current) && Math.abs(current - Number(b.getAttribute("data-size"))) < 1e-6;
+          b.setAttribute("aria-pressed", String(on));
+        });
+      }
+
+      // On a phone the sizes scroll sideways: bring the selected one into view.
+      function showSelectedChip() {
+        const row = $("chips");
+        const on = row.querySelector('[aria-pressed="true"]');
+        if (!on) return;
+        const a = on.getBoundingClientRect(), b = row.getBoundingClientRect();
+        row.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
+      }
+
+      function renderUnits() {
+        document.querySelectorAll('[data-unit="len"]').forEach((el) => (el.textContent = unit));
+        document.querySelectorAll('[data-unit="bar"]').forEach((el) => (el.textContent = barUnit()));
+        $("unitIn").setAttribute("aria-pressed", String(unit === "in"));
+        $("unitMm").setAttribute("aria-pressed", String(unit === "mm"));
+        $("nextLabel").textContent = unit === "in" ? "Next 1/16 in up" : "Next whole mm up";
+      }
+
+      function renderView() {
+        $("tools").setAttribute("data-view", view);
+        $("viewStock").setAttribute("aria-pressed", String(view === "stock"));
+        $("viewBars").setAttribute("aria-pressed", String(view === "bars"));
+      }
+
+      function renderAll() {
+        NAMES.forEach((name) => ($(name).value = vals[name][unit]));
+        renderUnits();
+        renderView();
+        renderChips();
+        renderStock();
+        renderBars();
+        showSelectedChip();
+      }
+
+      /* ---------- events ---------- */
+      function setUnit(next) {
+        if (next === unit) return;
+        NAMES.forEach((name) => {
+          if (vals[name][next] == null) vals[name][next] = convert(name, vals[name][unit], next);
+        });
+        unit = next;
+        renderAll();
+        save();
+      }
+
+      function typed(name) {
+        vals[name][unit] = $(name).value;
+        vals[name][other(unit)] = null;
+        if (TOOLS.stock.indexOf(name) !== -1) { renderStock(); renderChips(); } else renderBars();
+        save();
+      }
+
+      function reset(tool) {
+        TOOLS[tool].forEach((name) => { setDefault(name); $(name).value = vals[name][unit]; });
+        if (tool === "stock") { renderStock(); renderChips(); } else renderBars();
+        save();
+      }
+
+      NAMES.forEach((name) => {
+        $(name).addEventListener("input", () => typed(name));
+        $(name).addEventListener("focus", (e) => e.target.select());
+      });
+      $("unitIn").addEventListener("click", () => setUnit("in"));
+      $("unitMm").addEventListener("click", () => setUnit("mm"));
+      $("viewStock").addEventListener("click", () => { view = "stock"; renderView(); save(); });
+      $("viewBars").addEventListener("click", () => { view = "bars"; renderView(); save(); });
+      $("resetStock").addEventListener("click", () => reset("stock"));
+      $("resetBars").addEventListener("click", () => reset("bars"));
+      $("chips").addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-size]");
+        if (!b) return;
+        const v = Number(b.getAttribute("data-size"));
+        $("hex").value = unit === "in" ? v.toFixed(4).replace(/0$/, "") : String(v);
+        typed("hex");
+      });
+
+      const themeBtn = $("themeBtn");
+      function showTheme() {
+        const dark = document.documentElement.getAttribute("data-theme") === "dark";
+        themeBtn.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+      }
+      themeBtn.addEventListener("click", () => {
+        const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        try { localStorage.setItem("hexstock.theme", next); } catch (e) {}
+        showTheme();
+      });
+
+      load();
+      showTheme();
+      renderAll();
+    })();
   </script>
 </body>
 </html>
