@@ -1,10 +1,14 @@
-# Publishes a GitHub Release when a version tag (v1.2.3) is pushed.
-# The release carries the Windows installer, which is where installed apps look for updates.
+# Publishes a GitHub Release with the Windows installer attached, which is where
+# installed apps look for updates. Two ways to start it:
+#   - In GitHub: Actions > Release > Run workflow, on the main branch. It releases the
+#     version in desktop/version.py and creates the v<version> tag itself.
+#   - Push a version tag (v1.2.3) that matches desktop/version.py.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write   # to create the release; the build cannot write
+      contents: write   # to create the release and its tag; the build cannot write
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -31,5 +35,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" installer/*.exe --verify-tag --title "Hex Stock Calculator ${TAG#v}" --generate-notes
+          TAG: v${{ needs.build.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::$TAG is already released. Set a new version in desktop/version.py and desktop/HexMinDia.iss first."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            gh release create "$TAG" installer/*.exe --verify-tag --title "Hex Stock Calculator ${TAG#v}" --generate-notes
+          else
+            gh release create "$TAG" installer/*.exe --target "$COMMIT" --title "Hex Stock Calculator ${TAG#v}" --generate-notes
+          fi

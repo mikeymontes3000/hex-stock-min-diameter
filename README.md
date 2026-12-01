@@ -108,7 +108,11 @@ Things to know:
 
 1. Set the new version in `desktop/version.py` and in `desktop/HexMinDia.iss` (the tests fail if they differ).
 2. Merge that to `main`.
-3. Tag it and push the tag: `git tag v1.2.0` then `git push origin v1.2.0`. The tag must match the version.
+3. In GitHub, open **Actions → Release → Run workflow** and run it on `main`. This works from a phone. It releases the version in `desktop/version.py` and creates the `v<version>` tag for you.
+
+   Or, from a computer, push the tag yourself: `git tag v1.2.0` then `git push origin v1.2.0`. The tag must match the version.
+
+A version can only be released once; to release again, set a higher version first.
 
 The **Release** workflow (`.github/workflows/release.yml`) then builds the `.exe` and installer on Windows, runs the tests, starts the app, the `.exe` and the installed copy to check they work, and publishes a GitHub Release with the installer attached. Installed apps offer it the next time they start.
 
