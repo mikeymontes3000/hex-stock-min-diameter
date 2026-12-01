@@ -1,0 +1,104 @@
+# Builds the Windows app and its installer, and checks that both start.
+# Runs on every push that changes the desktop app, and is reused by release.yml
+# to build tagged releases.
+name: Windows build
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/windows-build.yml"
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build installer
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install the build tools
+        run: python -m pip install customtkinter==6.0.0 pyinstaller==6.22.3 pillow==13.0.0
+
+      - name: Check the version
+        id: version
+        run: |
+          $version = python -c "import version; print(version.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "Could not read version.py" }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "version.py has '$version'; expected a version like 1.2.3" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match version.py ($version). Bump version.py and HexMinDia.iss, then tag v$version."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Run the tests
+        run: python -m unittest discover -v
+
+      - name: Start the app and check what it shows
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Screen size left as it is: $_" }
+          python smoke_test.py screenshots
+          if ($LASTEXITCODE -ne 0) { throw "The app smoke test failed" }
+
+      - name: Build the .exe
+        run: python -m PyInstaller --onefile --windowed --name HexMinDia --collect-all customtkinter hex_min_diameter.py
+
+      - name: Start the .exe
+        run: |
+          $app = Start-Process -FilePath .\dist\HexMinDia.exe -ArgumentList '--self-test' -PassThru
+          $null = $app.Handle   # keeps the exit code readable
+          if (-not $app.WaitForExit(90000)) { $app.Kill(); throw "The .exe did not finish its self-test within 90 seconds" }
+          if ($app.ExitCode -ne 0) { throw "The .exe self-test exited with code $($app.ExitCode)" }
+
+      - name: Build the installer
+        run: iscc HexMinDia.iss
+
+      - name: Run the installer and start the installed app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $setup = "installer_output\HexMinDia_Setup_v${env:VERSION}.exe"
+          if (-not (Test-Path $setup)) { throw "The installer was not built at $setup" }
+          $install = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $null = $install.Handle
+          if (-not $install.WaitForExit(180000)) { $install.Kill(); throw "The installer did not finish within 3 minutes" }
+          if ($install.ExitCode -ne 0) { throw "The installer exited with code $($install.ExitCode)" }
+          $installed = Join-Path $env:ProgramFiles 'Hex Stock Min Diameter Calculator\HexMinDia.exe'
+          if (-not (Test-Path $installed)) { throw "The installer did not put the app at $installed" }
+          $app = Start-Process -FilePath $installed -ArgumentList '--self-test' -PassThru
+          $null = $app.Handle
+          if (-not $app.WaitForExit(90000)) { $app.Kill(); throw "The installed app did not finish its self-test within 90 seconds" }
+          if ($app.ExitCode -ne 0) { throw "The installed app's self-test exited with code $($app.ExitCode)" }
+          Get-FileHash $setup -Algorithm SHA256 | Format-List Hash, Path
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: desktop/installer_output/HexMinDia_Setup_v${{ steps.version.outputs.version }}.exe
+          if-no-files-found: error
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: desktop/screenshots/*.png
+          if-no-files-found: warn

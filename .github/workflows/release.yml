@@ -1,0 +1,35 @@
+# Publishes a GitHub Release when a version tag (v1.2.3) is pushed.
+# The release carries the Windows installer, which is where installed apps look for updates.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows build
+    uses: ./.github/workflows/windows-build.yml
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # to create the release; the build cannot write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+          path: installer
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" installer/*.exe --verify-tag --title "Hex Stock Calculator ${TAG#v}" --generate-notes

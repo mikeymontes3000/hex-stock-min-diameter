@@ -2,6 +2,7 @@ node_modules/
 dist/
 build/
 installer_output/
+screenshots/
 __pycache__/
 *.pyc
 .venv/

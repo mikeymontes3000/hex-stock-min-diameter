@@ -41,6 +41,7 @@ Bars are counted in whole parts, so the count is never short when parts are long
 - Editable corner buffer (default 0.020 in), blade thickness (default 0.125 in) and bar length (default 12 ft)
 - Shows the arithmetic behind each result
 - Light / dark theme that follows the system setting, with a manual switch
+- The Windows app updates itself from GitHub Releases (see [Updates](#updates))
 - Remembers units, theme and the last values on the device (web app)
 - No network requests: the web app's font is bundled in `fonts/`
 
@@ -63,7 +64,7 @@ node --test                               # web app (index.html)
 python -m unittest discover -s desktop    # desktop app (desktop/hexcalc.py)
 ```
 
-GitHub Actions runs both on every push (`.github/workflows/tests.yml`).
+GitHub Actions runs both on every push (`.github/workflows/tests.yml`). The desktop tests include the updater (`desktop/test_updater.py`), with GitHub's replies and the downloads faked, so they need no network.
 
 ## Windows desktop app
 
@@ -82,7 +83,36 @@ python -m pip install customtkinter pyinstaller
 python -m PyInstaller --onefile --windowed --name HexMinDia --collect-all customtkinter hex_min_diameter.py
 ```
 
-Then compile `HexMinDia.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php) to make a Windows 11 installer.
+Then compile `HexMinDia.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php) to make a Windows 11 installer. If an `app_icon.ico` sits next to the script it is used as the installer's icon.
+
+## Updates
+
+**Web app.** Publish it with GitHub Pages (repo Settings → Pages → Deploy from a branch → `main`). Everyone who opens the link then gets the newest version, with nothing to install.
+
+**Windows app.** When it starts, the app asks GitHub whether a newer release exists. If one does, a bar at the top offers **Update now**:
+
+1. It downloads the installer from this repository's release.
+2. It checks the file against the size and SHA-256 that GitHub lists for it. A file that doesn't match is deleted, not run.
+3. It starts the installer and closes. Windows asks for permission, as it does for any install.
+
+If a release has no installer the app can verify, it only offers the download page. **Check for updates** at the bottom of the window runs the same check by hand.
+
+Things to know:
+
+- The check is one HTTPS request to GitHub's public API. GitHub sees the computer's IP address and the app's version; nothing else is sent. With no internet the check does nothing.
+- Set the environment variable `HEXSTOCK_NO_UPDATE_CHECK=1` to turn the automatic check off.
+- The installer is not code-signed, so Windows SmartScreen may warn about it. The checksum guards against a damaged or swapped download; it cannot guard against a release published from a compromised GitHub account.
+- Version 1.0.0 has no updater. Install 1.1.0 or later once by hand to get it.
+
+## Releasing a new version
+
+1. Set the new version in `desktop/version.py` and in `desktop/HexMinDia.iss` (the tests fail if they differ).
+2. Merge that to `main`.
+3. Tag it and push the tag: `git tag v1.2.0` then `git push origin v1.2.0`. The tag must match the version.
+
+The **Release** workflow (`.github/workflows/release.yml`) then builds the `.exe` and installer on Windows, runs the tests, starts the app, the `.exe` and the installed copy to check they work, and publishes a GitHub Release with the installer attached. Installed apps offer it the next time they start.
+
+The build part is its own workflow (`.github/workflows/windows-build.yml`), which also runs on every push that changes `desktop/`, without publishing anything.
 
 ## License
 
