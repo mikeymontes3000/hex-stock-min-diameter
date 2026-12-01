@@ -684,6 +684,9 @@ class HexStockApp(ctk.CTk):
         elif kind == "downloaded":
             (path,) = data
             self._update_busy = False
+            # Say so first: Windows holds this window still while it asks for permission.
+            self.update_text.configure(text="Starting the installer…")
+            self.update_idletasks()
             try:
                 updater.launch_installer(path)
             except updater.UpdateError as error:
@@ -739,6 +742,7 @@ class HexStockApp(ctk.CTk):
         for button in (self.update_primary, self.update_secondary, self.update_dismiss, self.check_button):
             button.configure(state="disabled")
         self.update_text.configure(text=f"Downloading version {update.version}…")
+        self.update_primary.configure(text="Downloading…")
         last = [-1]
 
         def progress(received, total):
