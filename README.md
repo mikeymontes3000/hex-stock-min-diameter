@@ -63,6 +63,8 @@ node --test                               # web app (index.html)
 python -m unittest discover -s desktop    # desktop app (desktop/hexcalc.py)
 ```
 
+GitHub Actions runs both on every push (`.github/workflows/tests.yml`).
+
 ## Windows desktop app
 
 The same two calculators and drawings as the web app. It uses Bahnschrift, the DIN-style font that ships with Windows 10 and 11.
