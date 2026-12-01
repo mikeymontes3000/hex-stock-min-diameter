@@ -21,6 +21,12 @@ Bar quantity
 
 Live calculation, inch / mm, light / dark. The arithmetic lives in hexcalc.py.
 
+Updates
+    On start the app asks GitHub whether a newer release exists (updater.py).
+    If one does, a bar offers to download the installer, check it against
+    GitHub's SHA-256 and start it. Set HEXSTOCK_NO_UPDATE_CHECK=1 to turn the
+    automatic check off.
+
 To run (developer):
     pip install customtkinter
     python hex_min_diameter.py
@@ -32,12 +38,19 @@ To create a Windows .exe + installer (see README.md for full steps):
 """
 
 import math
+import os
+import queue
+import sys
+import threading
 import tkinter as tk
 import tkinter.font as tkfont
+import webbrowser
 
 import customtkinter as ctk
 
 import hexcalc as hc
+import updater
+from version import __version__
 
 # -----------------------------------------------------------------------------
 # High DPI awareness for sharp rendering on Windows 11 / high-DPI displays
@@ -232,7 +245,7 @@ class Sketch:
 
 
 class HexStockApp(ctk.CTk):
-    def __init__(self):
+    def __init__(self, check_updates: bool = True):
         super().__init__(fg_color=PAGE)
         self.title("Hex Stock Calculator")
 
@@ -265,8 +278,18 @@ class HexStockApp(ctk.CTk):
         self.vars, self.entries, self.errors, self.unit_labels, self.messages = {}, {}, {}, {}, {}
         self.chip_buttons = []
 
+        # Updates. Network work happens on a background thread and reports back through the queue,
+        # because tkinter may only be touched from the main thread.
+        self._update = None          # the newer release, once one is found
+        self._update_busy = False    # a check or a download is running
+        self._update_queue = queue.Queue()
+        # Only the installed Windows app replaces itself; anything else is sent to the download page.
+        self._can_self_install = sys.platform == "win32" and bool(getattr(sys, "frozen", False))
+
         self._build_ui()
         self._render_all()
+        if check_updates and not os.environ.get("HEXSTOCK_NO_UPDATE_CHECK"):
+            self.after(1500, self._check_for_updates)
 
     # ------------------------------------------------------------------
     # Fonts
@@ -331,7 +354,7 @@ class HexStockApp(ctk.CTk):
     # ------------------------------------------------------------------
     def _build_ui(self):
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
+        self.grid_rowconfigure(2, weight=1)
 
         top = ctk.CTkFrame(self, fg_color="transparent")
         top.grid(row=0, column=0, sticky="ew", padx=24, pady=(14, 6))
@@ -356,13 +379,51 @@ class HexStockApp(ctk.CTk):
 
         # The body scrolls, so nothing is cut off on a small or heavily scaled screen.
         body = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        body.grid(row=1, column=0, sticky="nsew", padx=(12, 4), pady=(0, 8))
+        body.grid(row=2, column=0, sticky="nsew", padx=(12, 4), pady=(0, 8))
         body.grid_columnconfigure(0, weight=1, uniform="tool")
         body.grid_columnconfigure(2, weight=1, uniform="tool")
         ctk.CTkFrame(body, width=1, fg_color=LINE, corner_radius=0).grid(row=0, column=1, sticky="ns", padx=20, pady=4)
 
         self._build_stock(body)
         self._build_bars(body)
+        self._build_update_bar()
+        self._build_footer()
+
+    def _quiet_button(self, parent, text, command, size=14, height=32):
+        return ctk.CTkButton(parent, text=text, height=height, corner_radius=4, border_width=1,
+                             fg_color="transparent", border_color=LINE, hover_color=LINE, text_color=INK,
+                             text_color_disabled=MUTED, font=self.font(size), command=command)
+
+    def _build_update_bar(self):
+        """Shown above the calculators only when a newer version has been found."""
+        bar = ctk.CTkFrame(self, fg_color=FIELD, border_width=1, border_color=ACCENT, corner_radius=4)
+        bar.grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 10))
+        bar.grid_columnconfigure(0, weight=1)
+        self.update_text = ctk.CTkLabel(bar, text="", font=self.font(15), text_color=INK, height=0,
+                                        anchor="w", justify="left", wraplength=520)
+        self.update_text.grid(row=0, column=0, sticky="w", padx=(14, 12), pady=12)
+        self.update_primary = ctk.CTkButton(bar, text="Update now", height=32, corner_radius=4,
+                                            fg_color=ACCENT, hover_color=ACCENT, text_color=ON_ACCENT,
+                                            text_color_disabled=ON_ACCENT, font=self.font(14, "bold"),
+                                            command=self._update_primary_clicked)
+        self.update_primary.grid(row=0, column=1, padx=(0, 8), pady=10)
+        self.update_secondary = self._quiet_button(bar, "What's new", self._open_update_page)
+        self.update_secondary.grid(row=0, column=2, padx=(0, 8), pady=10)
+        self.update_dismiss = self._quiet_button(bar, "Not now", self._hide_update_bar)
+        self.update_dismiss.grid(row=0, column=3, padx=(0, 10), pady=10)
+        bar.grid_remove()
+        self.update_bar = bar
+
+    def _build_footer(self):
+        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer.grid(row=3, column=0, sticky="ew", padx=24, pady=(0, 10))
+        ctk.CTkLabel(footer, text=f"Version {__version__}", font=self.font(13), text_color=MUTED,
+                     height=0).grid(row=0, column=0)
+        self.check_button = self._quiet_button(footer, "Check for updates",
+                                               lambda: self._check_for_updates(manual=True), size=13, height=26)
+        self.check_button.grid(row=0, column=1, padx=12)
+        self.update_status = ctk.CTkLabel(footer, text="", font=self.font(13), text_color=MUTED, height=0)
+        self.update_status.grid(row=0, column=2, sticky="w")
 
     def _tool(self, body, column, title):
         """A calculator column: heading, then the blue sheet (drawing above a title block)."""
@@ -445,9 +506,8 @@ class HexStockApp(ctk.CTk):
         math_label = ctk.CTkLabel(tool, text="", font=self.font(14), text_color=INK, height=0, anchor="w",
                                   justify="left")
         math_label.grid(row=row + 2, column=0, sticky="w", pady=(8, 0))
-        ctk.CTkButton(tool, text=reset_text, height=32, corner_radius=4, border_width=1, fg_color="transparent",
-                      border_color=LINE, hover_color=LINE, text_color=INK, font=self.font(14),
-                      command=lambda: self._reset(reset_tool)).grid(row=row + 3, column=0, sticky="w", pady=(12, 0))
+        self._quiet_button(tool, reset_text, lambda: self._reset(reset_tool)).grid(
+            row=row + 3, column=0, sticky="w", pady=(12, 0))
         return math_label
 
     def _build_stock(self, body):
@@ -568,6 +628,135 @@ class HexStockApp(ctk.CTk):
         self._redraw_job = None
         self._draw_stock()
         self._draw_bars()
+
+    # ------------------------------------------------------------------
+    # Updates
+    # ------------------------------------------------------------------
+    def _check_for_updates(self, manual=False):
+        """Ask GitHub for the latest release. Automatic checks stay silent unless they find one."""
+        if self._update_busy:
+            return
+        self._update_busy = True
+        self.check_button.configure(state="disabled")
+        if manual:
+            self.update_status.configure(text="Checking…")
+
+        def work():
+            try:
+                updater.remove_old_downloads()
+                self._update_queue.put(("checked", updater.check(), manual))
+            except updater.UpdateError as error:
+                self._update_queue.put(("check-failed", str(error), manual))
+            except Exception:   # a failed check must never disturb the calculators
+                self._update_queue.put(("check-failed", "The update check failed.", manual))
+
+        threading.Thread(target=work, daemon=True).start()
+        self._poll_update_queue()
+
+    def _poll_update_queue(self):
+        try:
+            while True:
+                event = self._update_queue.get_nowait()
+                self._handle_update_event(*event)
+        except queue.Empty:
+            pass
+        if self._update_busy:
+            self.after(150, self._poll_update_queue)
+
+    def _handle_update_event(self, kind, *data):
+        if kind == "checked":
+            update, manual = data
+            self._update_busy = False
+            self.check_button.configure(state="normal")
+            if update is None:
+                self.update_status.configure(text="You have the latest version." if manual else "")
+            else:
+                self.update_status.configure(text="")
+                self._show_update(update)
+        elif kind == "check-failed":
+            message, manual = data
+            self._update_busy = False
+            self.check_button.configure(state="normal")
+            self.update_status.configure(text=f"Couldn't check for updates. {message}" if manual else "")
+        elif kind == "progress":
+            (percent,) = data
+            self.update_text.configure(text=f"Downloading version {self._update.version}… {percent}%")
+        elif kind == "downloaded":
+            (path,) = data
+            self._update_busy = False
+            try:
+                updater.launch_installer(path)
+            except updater.UpdateError as error:
+                self._show_update_failure(str(error))
+                return
+            self.update_text.configure(text="The installer is starting. This window will close.")
+            self.after(1500, self.destroy)
+        elif kind == "download-failed":
+            (message,) = data
+            self._update_busy = False
+            self._show_update_failure(message)
+
+    def _show_update(self, update):
+        self._update = update
+        text = f"Version {update.version} is available. You have {__version__}."
+        installs_here = self._can_self_install and update.can_install
+        if self._can_self_install and not update.can_install:
+            text += f" It can't be installed from here: {update.problem}"
+        self.update_text.configure(text=text)
+        self.update_primary.configure(text="Update now" if installs_here else "Open download page",
+                                      state="normal")
+        self.update_secondary.configure(text="What's new", state="normal")
+        self.update_dismiss.configure(state="normal")
+        if installs_here:
+            self.update_secondary.grid()
+        else:
+            self.update_secondary.grid_remove()   # the primary button already opens that page
+        self.update_bar.grid()
+
+    def _show_update_failure(self, message):
+        self.update_text.configure(text=f"{message} You can try again or get version "
+                                        f"{self._update.version} from the download page.")
+        self.update_primary.configure(text="Try again", state="normal")
+        self.update_secondary.configure(text="Open download page", state="normal")
+        self.update_secondary.grid()
+        self.update_dismiss.configure(state="normal")
+
+    def _hide_update_bar(self):
+        self.update_bar.grid_remove()
+
+    def _open_update_page(self):
+        if self._update is not None:
+            webbrowser.open(self._update.page_url)
+
+    def _update_primary_clicked(self):
+        update = self._update
+        if update is None or self._update_busy:
+            return
+        if not (self._can_self_install and update.can_install):
+            self._open_update_page()
+            return
+        self._update_busy = True
+        for button in (self.update_primary, self.update_secondary, self.update_dismiss, self.check_button):
+            button.configure(state="disabled")
+        self.update_text.configure(text=f"Downloading version {update.version}…")
+        last = [-1]
+
+        def progress(received, total):
+            percent = received * 100 // total
+            if percent != last[0]:
+                last[0] = percent
+                self._update_queue.put(("progress", percent))
+
+        def work():
+            try:
+                self._update_queue.put(("downloaded", updater.download(update, progress=progress)))
+            except updater.UpdateError as error:
+                self._update_queue.put(("download-failed", str(error)))
+            except Exception:
+                self._update_queue.put(("download-failed", "The download failed."))
+
+        threading.Thread(target=work, daemon=True).start()
+        self._poll_update_queue()
 
     # ------------------------------------------------------------------
     # Rendering
@@ -844,6 +1033,24 @@ class HexStockApp(ctk.CTk):
                     sk.text(x1, top + bar_h + 17, f"{self._fmt_len(rest)} {unit} left over", SCRIBE_DIM, "e")
 
 
-if __name__ == "__main__":
-    app = HexStockApp()
+def main():
+    # --self-test is for the build: start, check the default results, exit 0 if all is well.
+    self_test = "--self-test" in sys.argv[1:]
+    app = HexStockApp(check_updates=not self_test)
+    failures = []
+    if self_test:
+        app.report_callback_exception = lambda *error: failures.append(error)
+
+        def finish():
+            shown = (app.dia_value.cget("text"), app.bars_value.cget("text"))
+            if shown != ("0.9060", "2"):
+                failures.append(shown)
+            app.destroy()
+
+        app.after(1500, finish)
     app.mainloop()
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
