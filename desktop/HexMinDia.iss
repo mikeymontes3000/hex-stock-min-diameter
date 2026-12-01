@@ -5,7 +5,9 @@
 ; =============================================================================
 
 #define MyAppName "Hex Stock Min Diameter Calculator"
-#define MyAppVersion "1.0.0"
+; Keep this the same as __version__ in version.py (test_updater.py checks it).
+; The app looks for its updates under the installer name built from this version.
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Precision Shop Tools"
 #define MyAppExeName "HexMinDia.exe"
 #define MyAppURL ""
@@ -24,8 +26,10 @@ AllowNoIcons=yes
 ; Output
 OutputDir=installer_output
 OutputBaseFilename=HexMinDia_Setup_v{#MyAppVersion}
-; Optional icon for the installer itself (uncomment if you have app_icon.ico)
+; Optional icon for the installer itself: used when app_icon.ico sits next to this script
+#if FileExists(AddBackslash(SourcePath) + "app_icon.ico")
 SetupIconFile=app_icon.ico
+#endif
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
