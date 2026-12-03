@@ -1,0 +1,45 @@
+# TEMPORARY, for the diagnose-launch branch only. Not for merging.
+# Installs the published 1.1.0 and starts it the ways a person's PC does, to chase a
+# "Failed to start embedded python interpreter!" report.
+name: Diagnose launch (temporary)
+
+on:
+  push:
+    branches: ["diagnose-launch"]
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    name: Launch the published 1.1.0
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the published installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download v1.1.0 --pattern "HexMinDia_Setup_v1.1.0.exe" --dir dl
+          if ($LASTEXITCODE -ne 0) { throw "download failed" }
+          Get-FileHash dl\HexMinDia_Setup_v1.1.0.exe -Algorithm SHA256 | Format-List Hash
+
+      - name: Install it silently
+        run: |
+          $install = Start-Process -FilePath dl\HexMinDia_Setup_v1.1.0.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          $null = $install.Handle
+          if (-not $install.WaitForExit(180000)) { $install.Kill(); throw "installer timed out" }
+          if ($install.ExitCode -ne 0) { throw "installer exit code $($install.ExitCode)" }
+
+      - name: Start it in different ways
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Screen size left as it is: $_" }
+          pwsh -NoProfile -File scratch\diagnose-launch.ps1
