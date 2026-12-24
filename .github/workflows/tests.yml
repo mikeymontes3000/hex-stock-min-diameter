@@ -3,6 +3,13 @@ name: Tests
 
 on: push
 
+concurrency:
+  # PR: one group per number; newer push cancels older.
+  # push to main: one group for the branch; newer commit cancels superseded runs.
+  # merge_group / workflow_dispatch: group by sha so they never share with main push.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
 permissions:
   contents: read
 
